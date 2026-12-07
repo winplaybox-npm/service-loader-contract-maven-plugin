@@ -5,18 +5,18 @@ on:
   pull_request:
   schedule:
     - cron: '0 3 * * 1'
+permissions:
+  contents: read
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        java: ['17', '21', '25']
-        os: [ubuntu-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        java: ['17', '21']
         include:
-          - java: '21'
-            os: windows-latest
-          - java: '21'
-            os: macos-latest
+          - os: ubuntu-latest
+            java: '25'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -24,8 +24,23 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-      - uses: gradle/actions/setup-gradle@v6
-      - run: ./gradlew build publishToMavenLocal --no-configuration-cache
+          cache: maven
+      - run: mvn -B -ntp verify
+  reproducible:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build twice and compare
+        run: |
+          mvn -B -ntp -q -DskipTests -Dinvoker.skip package
+          sha256sum target/*.jar > first.sha256
+          mvn -B -ntp -q -DskipTests -Dinvoker.skip clean package
+          sha256sum -c first.sha256
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -33,7 +48,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/dependency-review-action@v5
   automerge:
-    needs: [build]
+    needs: [build, reproducible]
     if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
